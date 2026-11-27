@@ -1,0 +1,94 @@
+diff --git a/context.go b/context.go
+index 199171c..fe7e07e 100644
+--- a/context.go
++++ b/context.go
+@@ -5165,6 +5165,9 @@ func (c *Context) writeOneModuleAction(module *moduleInfo, nw *ninjaWriter, head
+ 	if err := c.writeLocalBuildActions(nw, &module.actionDefs); err != nil {
+ 		return err
+ 	}
++	if !c.incrementalEnabled {
++		module.actionDefs = localBuildActions{}
++	}
+ 
+ 	if err := nw.BlankLine(); err != nil {
+ 		return err
+@@ -5219,6 +5222,9 @@ func (c *Context) writeAllSingletonActions(nw *ninjaWriter) error {
+ 		if err != nil {
+ 			return err
+ 		}
++		if !c.incrementalEnabled {
++			info.actionDefs = localBuildActions{}
++		}
+ 
+ 		err = nw.BlankLine()
+ 		if err != nil {
+diff --git a/ninja_defs.go b/ninja_defs.go
+index ef0c4b4..4f0b887 100644
+--- a/ninja_defs.go
++++ b/ninja_defs.go
+@@ -20,6 +20,7 @@ import (
+ 	"sort"
+ 	"strconv"
+ 	"strings"
++	"sync"
+ 
+ 	"github.com/google/blueprint/uniquelist"
+ )
+@@ -272,21 +273,44 @@ type buildDef struct {
+ 	Default               bool
+ }
+ 
+-func formatTags(tags map[string]string, rule Rule) string {
++var tagsCache sync.Map
++
++func formatTags(tags map[string]string, rule Rule) *ninjaString {
+ 	// Maps in golang do not have a guaranteed iteration order, nor is there an
+ 	// ordered map type in the stdlib, but we need to deterministically generate
+ 	// the ninja file.
++	ruleName := rule.name()
++	if len(tags) == 2 {
++		mName, hasName := tags["module_name"]
++		mType, hasType := tags["module_type"]
++		if hasName && hasType {
++			cacheKey := mName + "\x00" + mType + "\x00" + ruleName
++			if v, ok := tagsCache.Load(cacheKey); ok {
++				return v.(*ninjaString)
++			}
++			res := simpleNinjaString("module_name=" + mName + ";module_type=" + mType + ";rule_name=" + ruleName)
++			actual, _ := tagsCache.LoadOrStore(cacheKey, res)
++			return actual.(*ninjaString)
++		}
++	}
++
+ 	keys := make([]string, 0, len(tags))
+ 	for k := range tags {
+ 		keys = append(keys, k)
+ 	}
+ 	sort.Strings(keys)
+-	pairs := make([]string, 0, len(keys))
++	pairs := make([]string, 0, len(keys)+1)
+ 	for _, k := range keys {
+ 		pairs = append(pairs, k+"="+tags[k])
+ 	}
+-	pairs = append(pairs, "rule_name="+rule.name())
+-	return strings.Join(pairs, ";")
++	pairs = append(pairs, "rule_name="+ruleName)
++	raw := strings.Join(pairs, ";")
++	if v, ok := tagsCache.Load(raw); ok {
++		return v.(*ninjaString)
++	}
++	res := simpleNinjaString(raw)
++	actual, _ := tagsCache.LoadOrStore(raw, res)
++	return actual.(*ninjaString)
+ }
+ 
+ func parseBuildParams(scope scope, params *BuildParams,
+@@ -372,7 +396,7 @@ func parseBuildParams(scope scope, params *BuildParams,
+ 	}
+ 
+ 	if len(tags) > 0 {
+-		setVariable("tags", simpleNinjaString(formatTags(tags, rule)))
++		setVariable("tags", formatTags(tags, rule))
+ 	}
+ 
+ 	argNameScope := rule.scope()

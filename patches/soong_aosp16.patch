@@ -1,0 +1,534 @@
+diff --git a/android/compliance_metadata.go b/android/compliance_metadata.go
+index 3330640..7e0552a 100644
+--- a/android/compliance_metadata.go
++++ b/android/compliance_metadata.go
+@@ -153,6 +153,9 @@ func NewComplianceMetadataInfo() *ComplianceMetadataInfo {
+ }
+ 
+ func (c *ComplianceMetadataInfo) SetStringValue(propertyName string, value string) {
++	if c.properties == nil {
++		return
++	}
+ 	if !slices.Contains(COMPLIANCE_METADATA_PROPS, propertyName) {
+ 		panic(fmt.Errorf("Unknown metadata property: %s.", propertyName))
+ 	}
+@@ -160,10 +163,16 @@ func (c *ComplianceMetadataInfo) SetStringValue(propertyName string, value strin
+ }
+ 
+ func (c *ComplianceMetadataInfo) SetListValue(propertyName string, value []string) {
++	if c.properties == nil {
++		return
++	}
+ 	c.SetStringValue(propertyName, strings.TrimSpace(strings.Join(value, " ")))
+ }
+ 
+ func (c *ComplianceMetadataInfo) SetFilesContained(files []string) {
++	if c.properties == nil {
++		return
++	}
+ 	c.filesContained = files
+ }
+ 
+@@ -172,10 +181,16 @@ func (c *ComplianceMetadataInfo) GetFilesContained() []string {
+ }
+ 
+ func (c *ComplianceMetadataInfo) SetBuildOutputPathsOfFilesContained(files []string) {
++	if c.properties == nil {
++		return
++	}
+ 	c.buildOutputPathsOfFilesContained = files
+ }
+ 
+ func (c *ComplianceMetadataInfo) SetPrebuiltFilesCopied(files []string) {
++	if c.properties == nil {
++		return
++	}
+ 	c.prebuiltFilesCopied = files
+ }
+ 
+@@ -184,6 +199,9 @@ func (c *ComplianceMetadataInfo) GetPrebuiltFilesCopied() []string {
+ }
+ 
+ func (c *ComplianceMetadataInfo) SetPlatformGeneratedFiles(files []string) {
++	if c.properties == nil {
++		return
++	}
+ 	c.platformGeneratedFiles = files
+ }
+ 
+@@ -192,6 +210,9 @@ func (c *ComplianceMetadataInfo) GetPlatformGeneratedFiles() []string {
+ }
+ 
+ func (c *ComplianceMetadataInfo) SetProductCopyFiles(files []string) {
++	if c.properties == nil {
++		return
++	}
+ 	c.productCopyFiles = files
+ }
+ 
+@@ -200,6 +221,9 @@ func (c *ComplianceMetadataInfo) GetProductCopyFiles() []string {
+ }
+ 
+ func (c *ComplianceMetadataInfo) SetKernelModuleCopyFiles(files []string) {
++	if c.properties == nil {
++		return
++	}
+ 	c.kernelModuleCopyFiles = files
+ }
+ 
+@@ -208,6 +232,9 @@ func (c *ComplianceMetadataInfo) GetKernelModuleCopyFiles() []string {
+ }
+ 
+ func (c *ComplianceMetadataInfo) AddBuiltFiles(files ...string) {
++	if c.properties == nil {
++		return
++	}
+ 	builtFiles := []string{}
+ 	builtFilesPropValue := c.getStringValue(ComplianceMetadataProp.BUILT_FILES)
+ 	builtFiles = append(builtFiles, strings.Split(builtFilesPropValue, " ")...)
+@@ -217,6 +244,9 @@ func (c *ComplianceMetadataInfo) AddBuiltFiles(files ...string) {
+ }
+ 
+ func (c *ComplianceMetadataInfo) getStringValue(propertyName string) string {
++	if c.properties == nil {
++		return ""
++	}
+ 	if !slices.Contains(COMPLIANCE_METADATA_PROPS, propertyName) {
+ 		panic(fmt.Errorf("Unknown metadata property: %s.", propertyName))
+ 	}
+@@ -235,6 +265,9 @@ var (
+ // for different module types without accessing their private fields but through android.Module interface
+ // and public/private fields of package android. The final metadata is stored to a module's ComplianceMetadataProvider.
+ func buildComplianceMetadataProvider(ctx *moduleContext, m *ModuleBase) {
++	if ctx.Config().IsEnvTrue("SOONG_DISABLE_LICENSE_METADATA") {
++		return
++	}
+ 	complianceMetadataInfo := ctx.ComplianceMetadataInfo()
+ 	complianceMetadataInfo.SetStringValue(ComplianceMetadataProp.NAME, m.Name())
+ 	complianceMetadataInfo.SetStringValue(ComplianceMetadataProp.PACKAGE, ctx.ModuleDir())
+@@ -334,6 +367,16 @@ func (c *complianceMetadataSingleton) GenerateBuildActions(ctx SingletonContext)
+ 	if !ctx.Config().HasDeviceProduct() {
+ 		return
+ 	}
++	if ctx.Config().IsEnvTrue("SOONG_DISABLE_LICENSE_METADATA") {
++		deviceProduct := ctx.Config().DeviceProduct()
++		complianceMetadataDb := PathForOutput(ctx, "compliance-metadata", deviceProduct, "compliance-metadata.db")
++		WriteFileRuleVerbatim(ctx, complianceMetadataDb, "")
++		ctx.Build(pctx, BuildParams{
++			Rule:   blueprint.Phony,
++			Output: PathForPhony(ctx, "compliance-metadata.db"),
++		})
++		return
++	}
+ 	var buffer bytes.Buffer
+ 	csvWriter := csv.NewWriter(&buffer)
+ 
+diff --git a/android/license_metadata.go b/android/license_metadata.go
+index 6e1d6d2..a9d7480 100644
+--- a/android/license_metadata.go
++++ b/android/license_metadata.go
+@@ -37,6 +37,9 @@ var (
+ )
+ 
+ func buildLicenseMetadata(ctx *moduleContext, licenseMetadataFile WritablePath, testSuiteInstalls []FilePair) {
++	if ctx.Config().IsEnvTrue("SOONG_DISABLE_LICENSE_METADATA") {
++		return
++	}
+ 	base := ctx.Module().base()
+ 
+ 	if !base.Enabled(ctx) {
+diff --git a/android/makevars.go b/android/makevars.go
+index 85d095c..edfa825 100644
+--- a/android/makevars.go
++++ b/android/makevars.go
+@@ -332,23 +332,34 @@ func (s *makeVarsSingleton) GenerateBuildActions(ctx SingletonContext) {
+ 	if err := pathtools.WriteFileIfChanged(outFile, outBytes, 0666); err != nil {
+ 		ctx.Errorf(err.Error())
+ 	}
++	outBytes = nil
++	vars = nil
+ 
+ 	lateOutBytes := s.writeLate(phonies, dists)
+ 
+ 	if err := pathtools.WriteFileIfChanged(lateOutFile, lateOutBytes, 0666); err != nil {
+ 		ctx.Errorf(err.Error())
+ 	}
++	phonies = nil
++	dists = nil
+ 
+ 	installsBytes := s.writeInstalls(katiInstalls, katiSymlinks, katiVintfManifestInstalls)
+ 	if err := pathtools.WriteFileIfChanged(installsFile, installsBytes, 0666); err != nil {
+ 		ctx.Errorf(err.Error())
+ 	}
++	katiInstalls = nil
++	katiInitRcInstalls = nil
++	katiVintfManifestInstalls = nil
++	katiSymlinks = nil
+ 
+ 	// Only save state for tests when testing.
+ 	if ctx.Config().RunningInsideUnitTest() {
+ 		s.varsForTesting = vars
+ 		s.installsForTesting = installsBytes
+ 		s.lateForTesting = lateOutBytes
++	} else {
++		lateOutBytes = nil
++		installsBytes = nil
+ 	}
+ }
+ 
+@@ -444,8 +455,18 @@ func (s *makeVarsSingleton) writeLate(phonies []phony, dists []dist) []byte {
+ `)
+ 
+ 	for _, phony := range phonies {
+-		fmt.Fprintf(buf, ".PHONY: %s\n", phony.name)
+-		fmt.Fprintf(buf, "%s: %s\n", phony.name, strings.Join(phony.deps, "\\\n  "))
++		buf.WriteString(".PHONY: ")
++		buf.WriteString(phony.name)
++		buf.WriteByte('\n')
++		buf.WriteString(phony.name)
++		buf.WriteString(": ")
++		for i, dep := range phony.deps {
++			if i > 0 {
++				buf.WriteString("\\\n  ")
++			}
++			buf.WriteString(dep)
++		}
++		buf.WriteByte('\n')
+ 	}
+ 
+ 	fmt.Fprintln(buf)
+diff --git a/android/module_context.go b/android/module_context.go
+index 38e9113..fd7d862 100644
+--- a/android/module_context.go
++++ b/android/module_context.go
+@@ -976,9 +976,15 @@ func (m *moduleContext) SetLicenseInstallMap(installMap []string) {
+ 	m.licenseInstallMap = append(m.licenseInstallMap, installMap...)
+ }
+ 
++var disabledComplianceMetadataInfo = &ComplianceMetadataInfo{}
++
+ func (m *moduleContext) ComplianceMetadataInfo() *ComplianceMetadataInfo {
+ 	if m.complianceMetadataInfo == nil {
+-		m.complianceMetadataInfo = NewComplianceMetadataInfo()
++		if m.Config().IsEnvTrue("SOONG_DISABLE_LICENSE_METADATA") {
++			m.complianceMetadataInfo = disabledComplianceMetadataInfo
++		} else {
++			m.complianceMetadataInfo = NewComplianceMetadataInfo()
++		}
+ 	}
+ 	return m.complianceMetadataInfo
+ }
+diff --git a/android/notices.go b/android/notices.go
+index f7fdff0..b4f9af9 100644
+--- a/android/notices.go
++++ b/android/notices.go
+@@ -15,9 +15,12 @@
+ package android
+ 
+ import (
++	"bytes"
++	"compress/gzip"
+ 	"fmt"
+ 	"path/filepath"
+ 	"strings"
++	"sync"
+ 
+ 	"github.com/google/blueprint/proptools"
+ )
+@@ -115,6 +118,10 @@ func GetNoticeModuleInfos(ctx BuilderAndOtherModuleProviderContext, modules []Mo
+ func buildNoticeOutputFromLicenseMetadata(
+ 	ctx BuilderAndOtherModuleProviderContext, tool, ruleName string, outputFile WritablePath,
+ 	libraryName string, extraArgs BuildNoticeFromLicenseDataArgs, modules NoticeModuleInfos) {
++	if ctx.Config().IsEnvTrue("SOONG_DISABLE_LICENSE_METADATA") {
++		WriteFileRuleVerbatim(ctx, outputFile, DefaultNoticeContent(outputFile.String()))
++		return
++	}
+ 	depsFile := outputFile.ReplaceExtension(ctx, strings.TrimPrefix(outputFile.Ext()+".d", "."))
+ 	if len(modules) == 0 {
+ 		panic(fmt.Errorf("%s %q needs a module to generate the notice for", ruleName, libraryName))
+@@ -237,3 +244,71 @@ func BuildNoticeTextOutputFromNoticeModuleInfos(
+ 	buildNoticeOutputFromLicenseMetadata(ctx, "textnotice", "text_notice_"+ruleName,
+ 		outputFile, libraryName, extraArgs, moduleInfos)
+ }
++
++const defaultApacheLicenseText = `
++   Copyright (C) The Android Open Source Project
++
++   Licensed under the Apache License, Version 2.0 (the "License");
++   you may not use this file except in compliance with the License.
++   You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++   Unless required by applicable law or agreed to in writing, software
++   distributed under the License is distributed on an "AS IS" BASIS,
++   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++   See the License for the specific language governing permissions and
++   limitations under the License.
++`
++
++var (
++	defaultNoticeGzXmlOnce sync.Once
++	defaultNoticeGzXmlStr  string
++
++	defaultNoticeGzHtmlOnce sync.Once
++	defaultNoticeGzHtmlStr  string
++)
++
++// DefaultNoticeContent returns standard notice file content (e.g. Apache 2.0)
++// matching the expected format based on the file extension (.xml.gz, .html.gz, .html, .txt).
++func DefaultNoticeContent(filename string) string {
++	if strings.HasSuffix(filename, ".xml.gz") {
++		defaultNoticeGzXmlOnce.Do(func() {
++			xmlContent := "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<licenses>\n" +
++				"<file-name contentId=\"0\" lib=\"Android Open Source Project\">/system</file-name>\n" +
++				"<file-content contentId=\"0\"><![CDATA[" + defaultApacheLicenseText + "]]></file-content>\n" +
++				"</licenses>\n"
++			var buf bytes.Buffer
++			zw := gzip.NewWriter(&buf)
++			_, _ = zw.Write([]byte(xmlContent))
++			_ = zw.Close()
++			defaultNoticeGzXmlStr = buf.String()
++		})
++		return defaultNoticeGzXmlStr
++	}
++
++	htmlContent := "<!DOCTYPE html>\n<html>\n<head>\n" +
++		"<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\" />\n" +
++		"<title>Notices</title>\n</head>\n<body>\n" +
++		"<h1>Android Open Source Project</h1>\n<pre>\n" +
++		defaultApacheLicenseText +
++		"\n</pre>\n</body>\n</html>\n"
++
++	if strings.HasSuffix(filename, ".html.gz") {
++		defaultNoticeGzHtmlOnce.Do(func() {
++			var buf bytes.Buffer
++			zw := gzip.NewWriter(&buf)
++			_, _ = zw.Write([]byte(htmlContent))
++			_ = zw.Close()
++			defaultNoticeGzHtmlStr = buf.String()
++		})
++		return defaultNoticeGzHtmlStr
++	}
++
++	if strings.HasSuffix(filename, ".html") {
++		return htmlContent
++	}
++
++	return defaultApacheLicenseText
++}
++
+diff --git a/android/paths.go b/android/paths.go
+index 816502a..cf45cf9 100644
+--- a/android/paths.go
++++ b/android/paths.go
+@@ -22,6 +22,7 @@ import (
+ 	"regexp"
+ 	"sort"
+ 	"strings"
++	"unique"
+ 
+ 	"github.com/google/blueprint"
+ 	"github.com/google/blueprint/pathtools"
+@@ -1257,6 +1258,25 @@ func safePathForSource(ctx PathContext, pathComponents ...string) (SourcePath, e
+ 	return ret, err
+ }
+ 
++func fastJoin(base, rel string) string {
++	if len(base) == 0 {
++		return unique.Make(rel).Value()
++	}
++	if len(rel) == 0 {
++		return unique.Make(base).Value()
++	}
++	if !hasRelativeSegments(base) && !hasRelativeSegments(rel) &&
++		base[len(base)-1] != '/' && rel[0] != '/' {
++		return unique.Make(base + "/" + rel).Value()
++	}
++	return unique.Make(filepath.Join(base, rel)).Value()
++}
++
++func hasRelativeSegments(s string) bool {
++	return strings.Contains(s, "..") || strings.Contains(s, "/./") ||
++		strings.HasPrefix(s, "./") || strings.HasSuffix(s, "/.") || s == "."
++}
++
+ // pathForSource creates a SourcePath from pathComponents, but does not check that it exists.
+ func pathForSource(ctx PathContext, pathComponents ...string) (SourcePath, error) {
+ 	p, err := validatePath(pathComponents...)
+@@ -1418,8 +1438,13 @@ type OutputPath struct {
+ }
+ 
+ func (p OutputPath) withRel(rel string) OutputPath {
+-	p.basePath = p.basePath.withRel(rel)
+-	p.fullPath = filepath.Join(p.fullPath, rel)
++	p.fullPath = fastJoin(p.fullPath, rel)
++	if strings.HasPrefix(p.fullPath, p.outDir+"/") {
++		p.path = p.fullPath[len(p.outDir)+1:]
++	} else {
++		p.path = fastJoin(p.path, rel)
++	}
++	p.rel = rel
+ 	return p
+ }
+ 
+@@ -1490,7 +1515,7 @@ func PathForOutput(ctx PathContext, pathComponents ...string) OutputPath {
+ 	if err != nil {
+ 		reportPathError(ctx, err)
+ 	}
+-	fullPath := filepath.Join(ctx.Config().soongOutDir, path)
++	fullPath := fastJoin(ctx.Config().soongOutDir, path)
+ 	path = fullPath[len(fullPath)-len(path):]
+ 	return OutputPath{basePath{path, ""}, ctx.Config().soongOutDir, fullPath}
+ }
+@@ -1901,8 +1926,13 @@ func (p InstallPath) Join(ctx PathContext, paths ...string) InstallPath {
+ }
+ 
+ func (p InstallPath) withRel(rel string) InstallPath {
+-	p.basePath = p.basePath.withRel(rel)
+-	p.fullPath = filepath.Join(p.fullPath, rel)
++	p.fullPath = fastJoin(p.fullPath, rel)
++	if strings.HasPrefix(p.fullPath, p.soongOutDir+"/") {
++		p.path = p.fullPath[len(p.soongOutDir)+1:]
++	} else {
++		p.path = fastJoin(p.path, rel)
++	}
++	p.rel = rel
+ 	return p
+ }
+ 
+diff --git a/cc/cc.go b/cc/cc.go
+index ea59662..857ce4c 100644
+--- a/cc/cc.go
++++ b/cc/cc.go
+@@ -2604,20 +2604,25 @@ func (c *Module) GenerateAndroidBuildActions(actx android.ModuleContext) {
+ 		SdkMemberTypes:         c.sdkMemberTypes,
+ 		IsVendorPublicLibrary:  c.IsVendorPublicLibrary(),
+ 		DoubleLoadable:         Bool(c.VendorProperties.Double_loadable),
+-		LocalFlags: LocalOrGlobalFlagsInfo{
++	}
++	if ctx.Config().IsEnvTrue("SOONG_GEN_COMPDB") || ctx.Config().IsEnvTrue("SOONG_GEN_CMAKE") || ctx.Config().IsEnvTrue("SOONG_GEN_CCDEPS") {
++		ccInfo.LocalFlags = LocalOrGlobalFlagsInfo{
+ 			CommonFlags: c.flags.Local.CommonFlags,
+ 			CFlags:      c.flags.Local.CFlags,
+ 			ConlyFlags:  c.flags.Local.ConlyFlags,
+ 			CppFlags:    c.flags.Local.CppFlags,
+-		},
+-		GlobalFlags: LocalOrGlobalFlagsInfo{
++		}
++		ccInfo.GlobalFlags = LocalOrGlobalFlagsInfo{
+ 			CommonFlags: c.flags.Global.CommonFlags,
+ 			CFlags:      c.flags.Global.CFlags,
+ 			ConlyFlags:  c.flags.Global.ConlyFlags,
+ 			CppFlags:    c.flags.Global.CppFlags,
+-		},
+-		SystemIncludeFlags: c.flags.SystemIncludeFlags,
+-		NoOverrideFlags:    c.flags.NoOverrideFlags,
++		}
++		ccInfo.SystemIncludeFlags = c.flags.SystemIncludeFlags
++		ccInfo.NoOverrideFlags = c.flags.NoOverrideFlags
++	}
++	if !ctx.Config().RunningInsideUnitTest() {
++		c.flags = Flags{}
+ 	}
+ 	if c.compiler != nil {
+ 		cflags := c.compiler.baseCompilerProps().Cflags
+diff --git a/compliance/notice.go b/compliance/notice.go
+index 44a0eae..4602653 100644
+--- a/compliance/notice.go
++++ b/compliance/notice.go
+@@ -85,18 +85,22 @@ func (nx *NoticeXmlModule) GenerateAndroidBuildActions(ctx android.ModuleContext
+ 	implicits := []android.Path{buildFingerprintFile}
+ 
+ 	output := android.PathForModuleOut(ctx, "NOTICE.xml.gz")
+-	metadataDb := android.PathForOutput(ctx, "compliance-metadata", ctx.Config().DeviceProduct(), "compliance-metadata.db")
+-	ctx.Build(pctx, android.BuildParams{
+-		Rule:      genNoticeXmlRule,
+-		Input:     metadataDb,
+-		Implicits: implicits,
+-		Output:    output,
+-		Args: map[string]string{
+-			"productOut": filepath.Join(ctx.Config().OutDir(), "target", "product", ctx.Config().DeviceName()),
+-			"soongOut":   ctx.Config().SoongOutDir(),
+-			"partition":  nx.props.Partition_name,
+-		},
+-	})
++	if ctx.Config().IsEnvTrue("SOONG_DISABLE_LICENSE_METADATA") {
++		android.WriteFileRuleVerbatim(ctx, output, android.DefaultNoticeContent(output.String()))
++	} else {
++		metadataDb := android.PathForOutput(ctx, "compliance-metadata", ctx.Config().DeviceProduct(), "compliance-metadata.db")
++		ctx.Build(pctx, android.BuildParams{
++			Rule:      genNoticeXmlRule,
++			Input:     metadataDb,
++			Implicits: implicits,
++			Output:    output,
++			Args: map[string]string{
++				"productOut": filepath.Join(ctx.Config().OutDir(), "target", "product", ctx.Config().DeviceName()),
++				"soongOut":   ctx.Config().SoongOutDir(),
++				"partition":  nx.props.Partition_name,
++			},
++		})
++	}
+ 
+ 	nx.outputFile = output.OutputPath
+ 
+diff --git a/java/base.go b/java/base.go
+index 10a35d1..2e8b86f 100644
+--- a/java/base.go
++++ b/java/base.go
+@@ -1215,7 +1215,6 @@ func (j *Module) compile(ctx android.ModuleContext) *JavaInfo {
+ 
+ 	deps := j.collectDeps(ctx)
+ 	j.kSnapshotFiles = deps.kSnapshotFiles
+-	j.skipKSnapshotFiles = make(map[string]bool)
+ 	if j.extraClasspathJars != nil {
+ 		for _, jar := range j.extraClasspathJars {
+ 			j.addKSnapshot(ctx, jar)
+@@ -2175,8 +2174,13 @@ func (j *Module) addKSnapshot(ctx android.ModuleContext, jarFile android.Path) {
+ 	if jarFile == nil {
+ 		return
+ 	}
+-	if skip, exists := j.skipKSnapshotFiles[jarFile.String()]; exists && skip {
+-		return
++	if j.skipKSnapshotFiles != nil {
++		if skip, exists := j.skipKSnapshotFiles[jarFile.String()]; exists && skip {
++			return
++		}
++	}
++	if j.kSnapshotFiles == nil {
++		j.kSnapshotFiles = make(map[string]android.Path)
+ 	}
+ 	if _, exists := j.kSnapshotFiles[jarFile.String()]; !exists {
+ 		snapshot := SnapshotJarForKotlin(ctx, jarFile.(android.WritablePath))
+@@ -2188,6 +2192,9 @@ func (j *Module) skipKSnapshot(jarFile android.Path) {
+ 	if jarFile == nil {
+ 		return
+ 	}
++	if j.skipKSnapshotFiles == nil {
++		j.skipKSnapshotFiles = make(map[string]bool)
++	}
+ 	j.skipKSnapshotFiles[jarFile.String()] = true
+ }
+ 
+@@ -2694,7 +2701,6 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
+ 	var transitiveStaticJarsHeaderLibs []depset.DepSet[android.Path]
+ 	var transitiveStaticJarsImplementationLibs []depset.DepSet[android.Path]
+ 	var transitiveStaticJarsResourceLibs []depset.DepSet[android.Path]
+-	deps.kSnapshotFiles = make(map[string]android.Path)
+ 
+ 	ctx.VisitDirectDepsProxy(func(module android.ModuleProxy) {
+ 		otherName := ctx.OtherModuleName(module)
+@@ -2726,7 +2732,12 @@ func (j *Module) collectDeps(ctx android.ModuleContext) deps {
+ 				}
+ 			}
+ 
+-			maps.Copy(deps.kSnapshotFiles, dep.KSnapshotFiles)
++			if len(dep.KSnapshotFiles) > 0 {
++				if deps.kSnapshotFiles == nil {
++					deps.kSnapshotFiles = make(map[string]android.Path, len(dep.KSnapshotFiles))
++				}
++				maps.Copy(deps.kSnapshotFiles, dep.KSnapshotFiles)
++			}
+ 
+ 			switch tag {
+ 			case bootClasspathTag:
