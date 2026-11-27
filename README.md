@@ -1,4 +1,5 @@
-# AOSP Build 32GB (Soong & Blueprint Low-RAM Optimizations)
+
+# AOSP Build low RAM (Soong & Blueprint Low-RAM Optimizations)
 
 Optimized versions of the **Soong** and **Blueprint** build systems for the Android Open Source Project (AOSP), tailored for developer workstations with limited RAM (16–32 GB).
 
@@ -70,11 +71,11 @@ cd /path/to/your/aosp_tree
 
 # Apply Blueprint patches:
 cd build/blueprint
-git apply /path/to/AOSP_Build_32Gb/patches/blueprint_aosp16.patch
+git apply /path/to/AOSP_Build_LowRAM/patches/blueprint_aosp16.patch
 
 # Apply Soong patches:
 cd ../soong
-git apply /path/to/AOSP_Build_32Gb/patches/soong_aosp16.patch
+git apply /path/to/AOSP_Build_LowRAM/patches/soong_aosp16.patch
 
 # Return to root
 cd ../..
@@ -94,8 +95,8 @@ mv build/blueprint /path/outside/blueprint.orig
 mv build/soong /path/outside/soong.orig
 
 # Copy the optimized versions:
-cp -r /path/to/AOSP_Build_32Gb/blueprint build/blueprint
-cp -r /path/to/AOSP_Build_32Gb/soong build/soong
+cp -r /path/to/AOSP_Build_LowRAM/blueprint build/blueprint
+cp -r /path/to/AOSP_Build_LowRAM/soong build/soong
 ```
 
 ---
